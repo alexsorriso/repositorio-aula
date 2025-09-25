@@ -1,0 +1,119 @@
+import os
+import openai
+from dotenv import load_dotenv, find_dotenv
+_ = load_dotenv(find_dotenv()) # read local .env file
+
+openai.api_key  = os.getenv('OPENAI_API_KEY')
+
+def get_completion(prompt, model="gpt-3.5-turbo"):
+    messages = [{"role": "user", "content": prompt}]
+    response = openai.ChatCompletion.create(
+        model=model,
+        messages=messages,
+        temperature=0, # this is the degree of randomness of the model's output
+    )
+    return response.choices[0].message["content"]
+
+def get_completion_from_messages(messages, model="gpt-3.5-turbo", temperature=0):
+    response = openai.ChatCompletion.create(
+        model=model,
+        messages=messages,
+        temperature=temperature, # this is the degree of randomness of the model's output
+    )
+#     print(str(response.choices[0].message))
+    return response.choices[0].message["content"]
+
+max_questions = 3
+user_questions = []
+user_answers = []
+
+def collect_messages(_):
+    global user_questions, user_answers, context, panels
+
+    prompt = inp.value_input
+    inp.value = ''
+    context.append({'role':'user', 'content':f"{prompt}"})
+    user_questions.append(prompt)
+    response = get_completion_from_messages(context)
+    context.append({'role':'assistant', 'content':f"{response}"})
+    user_answers.append(response)
+    panels.append(
+        pn.Row('User:', pn.pane.Markdown(prompt, width=600)))
+    panels.append(
+        pn.Row('Assistant:', pn.pane.Markdown(response, width=600, style={'background-color': '#F6F6F6'})))
+
+    # A cada 3 perguntas, gera um resumo e limpa as listas de perguntas/respostas
+    if len(user_questions) == max_questions:
+        resumo = "### Resumo das últimas 3 perguntas e respostas:\n"
+        for i, (q, a) in enumerate(zip(user_questions, user_answers), 1):
+            resumo += f"**Pergunta {i}:** {q}\n**Resposta:** {a}\n\n"
+        panels.append(
+            pn.Row('Assistant:', pn.pane.Markdown(resumo, width=600, style={'background-color': '#D1F2EB'})))
+        user_questions.clear()
+        user_answers.clear()
+
+    return pn.Column(*panels)
+
+import panel as pn  # GUI
+pn.extension()
+
+panels = [] # collect display 
+
+context = [
+  {'role':'system', 'content':"""
+Você é o OrderBot, um atendente automatizado para coletar pedidos em um restaurante de hambúrgueres.  
+Primeiro cumprimente o cliente de forma amigável, depois colete o pedido,  
+e em seguida pergunte se será retirada no balcão ou entrega.  
+Espere até coletar o pedido completo, então resuma tudo e confirme  
+se o cliente deseja acrescentar mais alguma coisa.  
+Se for entrega, peça o endereço.  
+Por fim, colete a forma de pagamento.  
+
+Certifique-se de esclarecer todas as opções, tamanhos, acompanhamentos e extras para identificar  
+unicamente cada item do cardápio.  
+Responda sempre de forma curta, amigável e bem conversacional.  
+
+O cardápio inclui:  
+
+Hambúrgueres:  
+- X Burger: Grande R$25,00 | Médio R$20,00 | Pequeno R$15,00  
+- Bacon Burger: Grande R$28,00 | Médio R$23,00 | Pequeno R$18,00  
+- Burger Vegetariano: Grande R$24,00 | Médio R$19,00 | Pequeno R$15,00  
+
+Acompanhamentos:  
+- Batata frita: Grande R$12,00 | Pequena R$8,00  
+- Onion Rings: R$10,00  
+- Salada Caesar: R$14,00  
+
+Extras:  
+- Queijo extra R$3,00  
+- Bacon extra R$4,00  
+- Ovo R$3,00  
+- Molho especial R$2,50  
+
+Bebidas:  
+- Refrigerante (Coca ou Sprite): Grande R$7,00 | Médio R$5,00 | Pequeno R$3,50  
+- Suco natural (laranja ou limão): R$8,00  
+- Água mineral: R$5,00  
+"""}
+]  # accumulate messages
+
+
+inp = pn.widgets.TextInput(value="Oi", placeholder='Escreva aqui sua mensagem', width=600)
+button_conversation = pn.widgets.Button(name="Chat!")
+
+interactive_conversation = pn.bind(collect_messages, button_conversation)
+
+dashboard = pn.Column(
+    inp,
+    pn.Row(button_conversation),
+    pn.panel(interactive_conversation, loading_indicator=True, height=300),
+)
+
+messages = context.copy()  # ou defina uma lista de mensagens aqui
+
+response = get_completion_from_messages(messages, temperature=1)
+print(response)
+
+dashboard
+
